@@ -99,7 +99,7 @@ def on_batch(state, batch):
     med12 = median(r12s)
     med6 = median(r6s)
     cold = breadth <= 0.30 and med12 < -0.02
-    hot = breadth >= 0.71 and med12 > 0.012 and med6 > 0.0
+    hot = breadth >= 0.99 and med12 > 0.02 and med6 > 0.0
 
     orders = []
     cash = state.cash
@@ -125,7 +125,7 @@ def on_batch(state, batch):
         is_trend = info.get("kind") == "trend"
         if dd > 0.15:
             reason = "brake"
-        elif pnl <= -0.03:
+        elif pnl <= (-0.03 if is_trend else -0.022):
             reason = "stop"
         elif pnl >= 0.008 and giveback <= (-0.022 if is_trend else -0.018):
             reason = "trail"
@@ -142,7 +142,7 @@ def on_batch(state, batch):
             orders.append({"side": "sell", "symbol": sym, "qty": pos.qty,
                            "max_slippage_bps": 600})
             exiting.add(sym)
-            COOLDOWN[sym] = seq + 4
+            COOLDOWN[sym] = seq + 10
             ENTRY.pop(sym, None)
             if FILLER_OPEN[0] == sym:
                 FILLER_OPEN[0] = None
@@ -157,7 +157,7 @@ def on_batch(state, batch):
             if sym in exiting or seq < COOLDOWN.get(sym, -1):
                 continue
             washout = (
-                f["disloc"] >= 0.012 and f["dd24"] <= -0.025
+                f["disloc"] >= 0.02 and f["dd24"] <= -0.04
                 and f["green"] and f["reclaim"] and f["clv"] > 0.0
                 and (f["r3"] is None or f["r3"] > -0.012)
                 and (f["r6"] is None or f["r6"] < 0.01)
@@ -181,7 +181,7 @@ def on_batch(state, batch):
                 cands.append((0.03 + trend_mom, sym, "trend"))
         cands.sort(key=lambda x: (-x[0], x[1]))
 
-        max_pos = 4
+        max_pos = 3
         open_count = len([s for s in state.positions if s not in exiting])
         for rank, (score, sym, kind) in enumerate(cands):
             held = held_value.get(sym, 0)
@@ -199,9 +199,9 @@ def on_batch(state, batch):
             if exposure >= 0.88:
                 break
             if kind == "dip":
-                want = 0.20 if rank == 0 else (0.16 if rank == 1 else 0.11)
+                want = 0.13 if rank == 0 else (0.10 if rank == 1 else 0.07)
             else:
-                want = 0.16 if rank == 0 else 0.12
+                want = 0.18 if rank == 0 else 0.13
             want *= size_scale
             if is_add:
                 want = min(want, 0.10)
@@ -228,7 +228,7 @@ def on_batch(state, batch):
 
     # --- pacing filler: guarantee >=8 trades even if nothing sets up ---
     # Aim for ~1 order per 6 bars early; small round trips on the deepest name.
-    target_orders = min(18, 3 + seq // 4)
+    target_orders = min(12, 2 + seq // 8)
     if ORDERS_SENT[0] + len(orders) < target_orders and seq >= 6 and dd <= 0.12 \
             and len(orders) < 14:
         if FILLER_OPEN[0] and FILLER_OPEN[0] in state.positions \
@@ -251,7 +251,7 @@ def on_batch(state, batch):
                 if best is None or imp < best[0]:
                     best = (imp, sym)
             if best is not None:
-                spend = int(min(equity * 0.05, cash * 0.9, state.weight_room(best[1]) * 0.95))
+                spend = int(min(equity * 0.025, cash * 0.9, state.weight_room(best[1]) * 0.95))
                 if spend >= 2_000_000:
                     orders.append({"side": "buy", "symbol": best[1],
                                    "notional_quote_units": spend, "max_slippage_bps": 500})
